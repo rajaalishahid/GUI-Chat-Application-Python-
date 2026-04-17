@@ -1,0 +1,246 @@
+client------------------------------------
+  GNU nano 8.6                                                                                         client.cpp                                                                                                  
+#include <iostream>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <string.h>
+
+using namespace std;
+
+int main() {
+    int sock = 0;
+    struct sockaddr_in serv_addr;
+    char message[1024];
+
+    sock = socket(AF_INET, SOCK_STREAM, 0);
+
+    serv_addr.sin_family = AF_INET;
+    serv_addr.sin_port = htons(5566);
+
+    inet_pton(AF_INET, "127.0.0.1", &serv_addr.sin_addr);
+
+    connect(sock, (struct sockaddr*)&serv_addr, sizeof(serv_addr));
+
+    cout << "Enter message: ";
+    cin.getline(message, 1024);
+
+    // SEND MESSAGE
+    send(sock, message, strlen(message), 0);
+
+    close(sock);
+
+    return 0;
+}
+
+
+
+server ------------------------------------------------------------------------
+int addrlen = sizeof(address);
+    char buffer[1024] = {0};
+
+    server_fd = socket(AF_INET, SOCK_STREAM, 0);
+
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = INADDR_ANY;
+    address.sin_port = htons(5566);
+
+    bind(server_fd, (struct sockaddr*)&address, sizeof(address));
+    listen(server_fd, 3);
+
+    cout << "Server waiting..." << endl;
+
+    new_socket = accept(server_fd, (struct sockaddr*)&address, (socklen_t*)&addrlen);
+
+    cout << "Client connected!" << endl;
+
+    // RECEIVE MESSAGE
+    read(new_socket, buffer, 1024);
+    cout << "Message from client: " << buffer << endl;
+
+    close(new_socket);
+    close(server_fd);
+
+    return 0;
+}
+=======================================================================================
+multiple client and on same server
+-------------------------------------------------------------------------------------------------
+server code
+------------------------------------------
+#include <iostream>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <pthread.h>
+#include <string.h>
+
+using namespace std;
+
+// Linked list
+struct Client {
+    int sock;
+    char name[50];
+    Client* next;
+};
+
+Client* head = NULL;
+
+// Add client
+void addClient(int sock, char name[]) {
+    Client* c = new Client;
+    c->sock = sock;
+    strcpy(c->name, name);
+    c->next = head;
+    head = c;
+}
+
+// Find client
+Client* findClient(char name[]) {
+    Client* temp = head;
+    while (temp) {
+        if (strcmp(temp->name, name) == 0)
+            return temp;
+        temp = temp->next;
+    }
+    return NULL;
+}
+
+// List clients
+void listClients(int sock) {
+    char msg[1024] = "Clients: ";
+    Client* temp = head;
+
+    while (temp) {
+        strcat(msg, temp->name);
+        strcat(msg, " ");
+        temp = temp->next;
+    }
+
+    send(sock, msg, strlen(msg), 0);
+}
+
+// Handle client
+void* handleClient(void* arg) {
+    int sock = *(int*)arg;
+    char name[50], msg[1024];
+
+    read(sock, name, 50);
+    addClient(sock, name);
+
+    while (true) {
+        int n = read(sock, msg, 1024);
+        if (n <= 0) break;
+
+        msg[n] = '\0';
+
+        // /list
+        if (strcmp(msg, "/list") == 0) {
+            listClients(sock);
+        }
+
+        // /msg name message
+        else if (strncmp(msg, "/msg", 4) == 0) {
+            char dest[50], text[900];
+            sscanf(msg, "/msg %s %[^\n]", dest, text);
+
+            Client* c = findClient(dest);
+            if (c) {
+                char sendMsg[1024];
+                sprintf(sendMsg, "%s: %s", name, text);
+                send(c->sock, sendMsg, strlen(sendMsg), 0);
+            }
+        }
+
+        // /quit
+        else if (strcmp(msg, "/quit") == 0) {
+            break;
+        }
+
+        // normal message (just print)
+        else {
+            cout << name << ": " << msg << endl;
+        }
+    }
+
+    close(sock);
+    return NULL;
+}
+
+int main() {
+    int server_fd, client_sock;
+    sockaddr_in server, client;
+    socklen_t len;
+
+    server_fd = socket(AF_INET, SOCK_STREAM, 0);
+
+    server.sin_family = AF_INET;
+    server.sin_addr.s_addr = INADDR_ANY;
+    server.sin_port = htons(5566);
+
+    bind(server_fd, (sockaddr*)&server, sizeof(server));
+    listen(server_fd, 5);
+
+    cout << "Server running...\n";
+
+    while (true) {
+        len = sizeof(client);
+        client_sock = accept(server_fd, (sockaddr*)&client, &len);
+
+        pthread_t t;
+        pthread_create(&t, NULL, handleClient, &client_sock);
+    }
+}
+
+
+
+client code
+----------------------------------------------------------------------------------
+                                                           client.cpp             
+------------------------------------------------------------------------
+de <iostream>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <string.h>
+
+using namespace std;
+
+int main() {
+                                                                                     
+    int sock;
+    struct sockaddr_in server;
+    char msg[1024];
+
+    sock = socket(AF_INET, SOCK_STREAM, 0);
+
+    server.sin_family = AF_INET;
+    server.sin_port = htons(5566);
+    inet_pton(AF_INET, "127.0.0.1", &server.sin_addr);
+
+    connect(sock, (struct sockaddr*)&server, sizeof(server));
+
+    // Enter name
+    cout << "Enter name: ";
+    cin.getline(msg, 1024);
+    send(sock, msg, strlen(msg), 0);
+
+    while (true) {
+        cout << ">> ";
+        cin.getline(msg, 1024);
+
+        send(sock, msg, strlen(msg), 0);
+
+        if (strcmp(msg, "/quit") == 0)
+            break;
+
+        // ONLY receive if command
+        if (strcmp(msg, "/list") == 0 || strncmp(msg, "/msg", 4) == 0) {
+            char buffer[1024];
+            int n = read(sock, buffer, 1024);
+
+            if (n > 0) {
+                buffer[n] = '\0';
+                cout << buffer << endl;
+            }
+        }
+    }
+
+   

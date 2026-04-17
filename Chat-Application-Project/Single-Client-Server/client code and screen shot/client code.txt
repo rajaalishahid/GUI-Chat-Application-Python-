@@ -1,0 +1,52 @@
+#include <iostream>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <string.h>
+
+using namespace std;
+
+int main() {
+    int sock;
+    struct sockaddr_in server;
+    char msg[1024];
+
+    sock = socket(AF_INET, SOCK_STREAM, 0);
+
+    server.sin_family = AF_INET;
+    server.sin_port = htons(5566);
+    inet_pton(AF_INET, "127.0.0.1", &server.sin_addr);
+
+    connect(sock, (struct sockaddr*)&server, sizeof(server));
+
+    // Enter name
+    cout << "Enter name: ";
+    cin.getline(msg, 1024);
+    send(sock, msg, strlen(msg), 0);
+
+    while (true) {
+        cout << ">> ";
+        cin.getline(msg, 1024);
+
+        send(sock, msg, strlen(msg), 0);
+
+        if (strcmp(msg, "/quit") == 0)
+            break;
+
+        // ONLY receive if command
+        if (strcmp(msg, "/list") == 0 || strncmp(msg, "/msg", 4) == 0) {
+            char buffer[1024];
+            int n = read(sock, buffer, 1024);
+
+            if (n > 0) {
+                buffer[n] = '\0';
+                cout << buffer << endl;
+
+ 
+            }
+        }
+    }
+
+    close(sock);
+    return 0;
+}
+ 

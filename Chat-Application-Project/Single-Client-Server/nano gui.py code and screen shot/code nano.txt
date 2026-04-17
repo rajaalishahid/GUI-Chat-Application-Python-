@@ -1,0 +1,104 @@
+import socket
+import threading
+import tkinter as tk
+from tkinter import scrolledtext, simpledialog, messagebox
+
+# --- HARDCODED SETTINGS ---
+# If your friend is on a different Wi-Fi network, you will need to put your 
+# actual public IP address here instead of 127.0.0.1
+SERVER_IP = "127.0.0.1" 
+PORT = 5566
+
+def receive_messages(sock, text_widget, running_flag):
+    """Background thread to listen for messages."""
+    while running_flag[0]:
+        try:
+            data = sock.recv(1024)
+            if not data:
+                break
+            
+            # Safely write to the chat box
+            text_widget.config(state='normal')
+            text_widget.insert(tk.END, data.decode('utf-8').strip() + "\n")
+            text_widget.yview(tk.END)
+            text_widget.config(state='disabled')
+        except:
+            break
+
+def main():
+    # 1. Setup the main window but hide it initially
+    root = tk.Tk()
+    root.withdraw() 
+
+    # 2. Pop up a simple box asking for their name
+    client_name = simpledialog.askstring("Welcome", "Enter your chat name:", parent=root)
+    
+    # If they hit cancel, just close the app
+    if not client_name:
+        return
+
+    # 3. Connect to the Server
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.connect((SERVER_IP, PORT))
+        sock.sendall(client_name.encode('utf-8'))
+    except Exception as e:
+        messagebox.showerror("Connection Error", f"Could not connect to server.\nMake sure the server is running!\nError: {e}")
+        return
+
+    # 4. Build the actual Chat Window
+    root.deiconify() # Un-hide the window
+    root.title(f"Simple Chat - {client_name}")
+    root.geometry("350x450")
+
+    chat_box = scrolledtext.ScrolledText(root, state='disabled', bg="#f0f0f0", font=("Helvetica", 11))
+    chat_box.pack(padx=10, pady=10, fill=tk.BOTH, expand=True)
+
+    input_frame = tk.Frame(root)
+    input_frame.pack(padx=10, pady=(0, 10), fill=tk.X)
+
+    entry = tk.Entry(input_frame, font=("Helvetica", 12))
+    entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+
+    def send_msg(event=None):
+        msg = entry.get()
+        if msg:
+            if msg == "/quit":
+                on_close()
+                return
+            try:
+                sock.sendall(msg.encode('utf-8'))
+                
+                # Show our own message on the screen
+                chat_box.config(state='normal')
+                chat_box.insert(tk.END, f"[{client_name}]: {msg}\n")
+                chat_box.yview(tk.END)
+                chat_box.config(state='disabled')
+                
+                entry.delete(0, tk.END) # Clear the box
+            except:
+                pass
+
+    btn = tk.Button(input_frame, text="Send", command=send_msg, bg="#2ecc71", fg="white", font=("Helvetica", 10, "bold"))
+    btn.pack(side=tk.RIGHT)
+    entry.bind("<Return>", send_msg) # Allow pressing Enter to send
+
+    # 5. Start the background listener
+    running = [True] # Use a list so we can modify it inside the close function
+    threading.Thread(target=receive_messages, args=(sock, chat_box, running), daemon=True).start()
+
+    # 6. Clean up when they close the window
+    def on_close():
+        running[0] = False
+        try:
+            sock.sendall("/quit".encode('utf-8'))
+        except:
+            pass
+        sock.close()
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", on_close)
+    root.mainloop()
+
+if _name_ == "_main_":
+    main()
