@@ -2,8 +2,8 @@
 
 ## 👥 Group Members
 
-* Raja Ali Shahid (63158)
-* Bilal Kiani (62214)
+* Raja Ali Shahid
+* Bilal Kiani
 
 ---
 
